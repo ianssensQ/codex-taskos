@@ -1,0 +1,43 @@
+{
+  "project": {
+    "name": "Example Project"
+  },
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Prepare implementation docs",
+      "description": "Create the first canonical documents needed by the implementation loop.",
+      "status": "done",
+      "priority": "P0",
+      "category": "docs",
+      "dependencies": [],
+      "scope": [
+        "Create a concise PRD",
+        "Create a technical architecture note"
+      ],
+      "acceptance_criteria": [
+        "Docs exist",
+        "Tasks can reference docs as source material"
+      ],
+      "test_steps": [
+        "taskos validate"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "TASK-002",
+      "title": "Implement first working slice",
+      "description": "Build the smallest useful vertical slice.",
+      "status": "pending",
+      "priority": "P0",
+      "category": "implementation",
+      "dependencies": [
+        "TASK-001"
+      ],
+      "scope": [],
+      "acceptance_criteria": [],
+      "test_steps": [],
+      "notes": ""
+    }
+  ]
+}
