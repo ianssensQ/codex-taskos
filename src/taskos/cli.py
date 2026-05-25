@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -23,9 +25,13 @@ from .model import (
     unfinished_dependencies,
     validate_graph,
 )
-from .renderers import generated_dashboard, generated_kanban
+from .renderers import (
+    generated_dashboard,
+    generated_dashboard_wrapper,
+    generated_kanban,
+)
 from .schema import schema_json
-from .storage import TaskLock, append_progress, load_tasks, read_json, write_if_changed, write_json
+from .storage import TaskLock, append_progress, load_tasks, write_if_changed, write_json
 
 
 def project_config(args: argparse.Namespace) -> tuple[Path, TaskosConfig]:
@@ -56,17 +62,45 @@ def empty_tasks(project_name: str) -> dict[str, Any]:
         "agent_instructions": {
             "before_start": [
                 "Use tasks.json as the source of truth for task status and dependency selection.",
-                "Use taskos claim before implementation to atomically claim one dependency-ready task.",
+                (
+                    "Use python scripts/taskctl.py claim before implementation to atomically "
+                    "claim one dependency-ready task."
+                ),
                 "Implement only the selected task.",
             ],
             "before_finish": [
                 "Run focused checks for the changed area.",
-                "Use taskos done/block/release to update task status and progress.",
+                (
+                    "Use python scripts/taskctl.py done/block/release to update task status "
+                    "and progress."
+                ),
                 "Do not manually edit generated task views.",
             ],
         },
         "tasks": [],
     }
+
+
+def render_taskctl_script() -> str:
+    return '''#!/usr/bin/env python
+"""Project-local compatibility wrapper for Codex TaskOS."""
+
+from pathlib import Path
+import sys
+
+from taskos.cli import main
+
+
+def _has_root_argument(argv):
+    return any(arg == "--root" or arg.startswith("--root=") for arg in argv)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if not _has_root_argument(args):
+        args = ["--root", str(Path(__file__).resolve().parents[1]), *args]
+    raise SystemExit(main(args))
+'''
 
 
 def validate_or_raise(tasks: list[Task]) -> None:
@@ -75,16 +109,94 @@ def validate_or_raise(tasks: list[Task]) -> None:
         raise TaskosError("\n".join(errors))
 
 
-def sync_generated_files(root: Path, config: TaskosConfig, tasks: list[Task]) -> list[Path]:
+def generated_outputs(root: Path, config: TaskosConfig, tasks: list[Task]) -> dict[Path, str]:
+    dashboard_path = config.path(root, config.generated_dashboard)
     outputs = {
         config.path(root, config.generated_kanban): generated_kanban(config, tasks),
-        config.path(root, config.generated_dashboard): generated_dashboard(config, tasks),
+        dashboard_path: generated_dashboard(config, tasks),
     }
+    entrypoint_value = config.generated_dashboard_entrypoint.strip()
+    if entrypoint_value:
+        entrypoint_path = config.path(root, entrypoint_value)
+        if entrypoint_path != dashboard_path:
+            iframe_src = Path(os.path.relpath(dashboard_path, entrypoint_path.parent)).as_posix()
+            outputs[entrypoint_path] = generated_dashboard_wrapper(config, iframe_src)
+    return outputs
+
+
+def sync_generated_files(root: Path, config: TaskosConfig, tasks: list[Task]) -> list[Path]:
+    outputs = generated_outputs(root, config, tasks)
     changed: list[Path] = []
     for path, content in outputs.items():
         if write_if_changed(path, content):
             changed.append(path)
     return changed
+
+
+def task_summary_list(tasks: list[Task], *, limit: int = 5) -> str:
+    shown = [task_summary(task) for task in tasks[:limit]]
+    if len(tasks) > limit:
+        shown.append(f"+{len(tasks) - limit} more")
+    return "; ".join(shown)
+
+
+def git_dirty_change_count(root: Path, lock_file: str) -> int | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    ignored_lock = lock_file.replace("\\", "/").lstrip("./")
+    return len(
+        [
+            line
+            for line in result.stdout.splitlines()
+            if line.strip() and git_dirty_status_path(line) != ignored_lock
+        ]
+    )
+
+
+def git_dirty_status_path(line: str) -> str:
+    path = line[3:].strip()
+    if " -> " in path:
+        path = path.rsplit(" -> ", maxsplit=1)[-1]
+    return path.strip('"').replace("\\", "/")
+
+
+def claim_coordination_context(
+    root: Path,
+    config: TaskosConfig,
+    tasks: list[Task],
+    claimed_task_id: str,
+) -> list[str]:
+    context: list[str] = []
+    active_tasks = [
+        task
+        for task in tasks
+        if task.get("status") == "in_progress" and str(task.get("id")) != claimed_task_id
+    ]
+    if active_tasks:
+        context.append(
+            "- already in progress: "
+            f"{task_summary_list(active_tasks)}. Parallel claims are allowed; "
+            "avoid overlapping files."
+        )
+
+    dirty_count = git_dirty_change_count(root, config.lock_file)
+    if dirty_count:
+        context.append(
+            "- worktree: "
+            f"{dirty_count} local change(s) existed before this claim. "
+            "This is informational in shared worktrees; do not revert unrelated changes."
+        )
+    return context
 
 
 def append_generated_result(
@@ -144,7 +256,8 @@ def select_claim_task(
             raise TaskosError(f"{requested_task_id} is {task.get('status')}, not pending")
         missing = unfinished_dependencies(task, statuses)
         if missing:
-            raise TaskosError(f"{requested_task_id} has unfinished dependencies: {', '.join(missing)}")
+            dependencies = ", ".join(missing)
+            raise TaskosError(f"{requested_task_id} has unfinished dependencies: {dependencies}")
         return task
 
     task = next_ready_task(tasks, priority_order)
@@ -201,6 +314,11 @@ def command_init(args: argparse.Namespace) -> int:
     if args.force or not tasks_path.exists():
         write_json(tasks_path, empty_tasks(config.project_name))
 
+    script_path = config.path(root, config.taskctl_script)
+    script_changed = False
+    if args.force or not script_path.exists():
+        script_changed = write_if_changed(script_path, render_taskctl_script())
+
     progress_path = progress_file_path(root, config)
     if args.force or not progress_path.exists():
         progress_path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,6 +336,7 @@ def command_init(args: argparse.Namespace) -> int:
                     "root": str(root),
                     "config": str(config_path),
                     "config_changed": config_changed,
+                    "taskctl_script_changed": script_changed,
                     "agents_changed": agents_changed,
                     "generated": [str(path.relative_to(root)) for path in changed],
                 },
@@ -229,6 +348,8 @@ def command_init(args: argparse.Namespace) -> int:
     print(f"Initialized TaskOS in {root}")
     if config_changed:
         print(f"created {config_path.relative_to(root)}")
+    if script_changed:
+        print(f"updated {script_path.relative_to(root)}")
     if agents_changed:
         print("updated AGENTS.md")
     for path in changed:
@@ -242,6 +363,7 @@ def command_claim(args: argparse.Namespace) -> int:
         data, tasks = load_tasks(root, config)
         validate_or_raise(tasks)
         task = select_claim_task(tasks, config.priority_order, args.task_id)
+        coordination_context = claim_coordination_context(root, config, tasks, str(task["id"]))
         task["status"] = "in_progress"
         write_json(task_file_path(root, config), data)
         changed, sync_warning = sync_generated_files_best_effort(root, config, tasks)
@@ -254,10 +376,18 @@ def command_claim(args: argparse.Namespace) -> int:
         ]
         for assumption in args.assumption:
             lines.append(f"- assumption: {assumption}")
+        if coordination_context:
+            lines.append("")
+            lines.append("Coordination Context:")
+            lines.extend(coordination_context)
         append_generated_result(lines, root, changed, sync_warning)
         progress_warning = append_progress_best_effort(root, config, f"{task['id']} Claim", lines)
         print_warnings([warning for warning in (sync_warning, progress_warning) if warning])
         print_task_result(task, "Claimed", tasks, config, args.json)
+        if not args.json and coordination_context:
+            print("Coordination context:")
+            for line in coordination_context:
+                print(line)
     return 0
 
 
@@ -342,7 +472,12 @@ def command_release(args: argparse.Namespace) -> int:
             f"- {args.reason}",
         ]
         append_generated_result(lines, root, changed, sync_warning)
-        progress_warning = append_progress_best_effort(root, config, f"{task['id']} Released", lines)
+        progress_warning = append_progress_best_effort(
+            root,
+            config,
+            f"{task['id']} Released",
+            lines,
+        )
         print_warnings([warning for warning in (sync_warning, progress_warning) if warning])
         print_task_result(task, "Released", tasks, config, args.json)
     return 0
@@ -390,10 +525,7 @@ def command_doctor(args: argparse.Namespace) -> int:
     _, tasks = load_tasks(root, config)
     validate_or_raise(tasks)
     ready = ready_tasks(tasks, config.priority_order)
-    generated = {
-        config.path(root, config.generated_kanban): generated_kanban(config, tasks),
-        config.path(root, config.generated_dashboard): generated_dashboard(config, tasks),
-    }
+    generated = generated_outputs(root, config, tasks)
     stale = []
     for path, expected in generated.items():
         if not path.exists() or path.read_text(encoding="utf-8") != expected:
@@ -480,7 +612,11 @@ def build_parser() -> argparse.ArgumentParser:
     claim = subparsers.add_parser("claim", help="Claim one dependency-ready pending task.")
     claim.add_argument("task_id", nargs="?", help="Optional explicit task id to claim.")
     claim.add_argument("--assignee", default="codex", help="Short assignee label for progress.")
-    claim.add_argument("--intent", default="Implement the selected task only.", help="Claim intent.")
+    claim.add_argument(
+        "--intent",
+        default="Implement the selected task only.",
+        help="Claim intent.",
+    )
     claim.add_argument(
         "--assumption",
         action="append",

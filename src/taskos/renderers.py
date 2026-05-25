@@ -546,3 +546,40 @@ def generated_dashboard(config: TaskosConfig, tasks: list[Task]) -> str:
 </body>
 </html>
 """
+
+
+def generated_dashboard_wrapper(config: TaskosConfig, iframe_src: str) -> str:
+    title = escape(f"{config.project_name} Task Board")
+    iframe_json = json.dumps(iframe_src)
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title}</title>
+  <style>
+    html, body, iframe {{
+      width: 100%;
+      height: 100%;
+      margin: 0;
+    }}
+    body {{
+      overflow: hidden;
+      background: #f5f7fb;
+    }}
+    iframe {{
+      display: block;
+      border: 0;
+    }}
+  </style>
+</head>
+<body>
+  <iframe id="taskBoardFrame" title="{title}"></iframe>
+  <script>
+    const frame = document.querySelector("#taskBoardFrame");
+    const iframeSrc = {iframe_json};
+    frame.src = iframeSrc + "?v=" + Date.now() + (window.location.hash || "");
+  </script>
+</body>
+</html>
+"""

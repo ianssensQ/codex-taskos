@@ -7,6 +7,7 @@ from typing import Any
 
 
 DEFAULT_PRIORITY_ORDER = ("P0", "P1", "P2", "P3")
+DEFAULT_CANONICAL_DOCS = ("docs/PRD.md", "docs/architecture.md", "docs/roadmap.md")
 
 
 @dataclass(frozen=True)
@@ -16,10 +17,12 @@ class TaskosConfig:
     progress_file: str = "progress.txt"
     lock_file: str = ".taskos.lock"
     generated_kanban: str = "docs/kanban.md"
-    generated_dashboard: str = "docs/task-board.html"
-    canonical_docs: tuple[str, ...] = ()
+    generated_dashboard: str = "docs/helpers/task-board.html"
+    generated_dashboard_entrypoint: str = "docs/task-board.html"
+    taskctl_script: str = "scripts/taskctl.py"
+    canonical_docs: tuple[str, ...] = DEFAULT_CANONICAL_DOCS
     priority_order: tuple[str, ...] = DEFAULT_PRIORITY_ORDER
-    command_name: str = "taskos"
+    command_name: str = "python scripts/taskctl.py"
 
     def path(self, root: Path, value: str) -> Path:
         path = Path(value)
@@ -70,6 +73,8 @@ def render_config(config: TaskosConfig) -> str:
             f'lock_file = "{config.lock_file}"',
             f'generated_kanban = "{config.generated_kanban}"',
             f'generated_dashboard = "{config.generated_dashboard}"',
+            f'generated_dashboard_entrypoint = "{config.generated_dashboard_entrypoint}"',
+            f'taskctl_script = "{config.taskctl_script}"',
             f"canonical_docs = [{docs}]",
             f"priority_order = [{priority_order}]",
             f'command_name = "{config.command_name}"',

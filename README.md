@@ -12,6 +12,11 @@ Codex TaskOS turns a plain `tasks.json` file into a repeatable project workflow:
 
 It is intentionally small: no server, no database, no vendor lock-in.
 
+## Beginner Guide
+
+For a very beginner-friendly Russian walkthrough, see
+[`docs/beginner-guide.ru.md`](docs/beginner-guide.ru.md).
+
 ## Install For Development
 
 ```powershell
@@ -43,11 +48,15 @@ This creates or updates:
 - `taskos.toml`
 - `tasks.json`
 - `progress.txt`
+- `scripts/taskctl.py`
 - `docs/kanban.md`
 - `docs/task-board.html`
+- `docs/helpers/task-board.html`
 - a guarded Codex TaskOS block in `AGENTS.md`
 
 Existing task and progress files are not overwritten unless you pass `--force`.
+Codex agents can use the project-local command `python scripts/taskctl.py ...`
+after initialization, even when the global executable is named differently.
 
 ## Daily Loop
 
@@ -58,6 +67,7 @@ taskos done TASK-001 --summary "Implemented the task." --check "python -m unitte
 taskos block TASK-002 --reason "Missing API credentials."
 taskos release TASK-003 --reason "Handing back to the queue."
 taskos sync
+taskos watch --interval 2
 taskos doctor
 ```
 
@@ -74,11 +84,28 @@ tasks_file = "tasks.json"
 progress_file = "progress.txt"
 lock_file = ".taskos.lock"
 generated_kanban = "docs/kanban.md"
-generated_dashboard = "docs/task-board.html"
+generated_dashboard = "docs/helpers/task-board.html"
+generated_dashboard_entrypoint = "docs/task-board.html"
+taskctl_script = "scripts/taskctl.py"
 canonical_docs = ["docs/PRD.md", "docs/architecture.md", "docs/roadmap.md"]
 priority_order = ["P0", "P1", "P2", "P3"]
-command_name = "taskos"
+command_name = "python scripts/taskctl.py"
 ```
+
+## Codex Plugin
+
+This repo is also a Codex plugin. The included `codex-taskos-project` skill helps
+Codex bootstrap a new project: gather or create the first PRD, architecture, and
+roadmap docs; initialize TaskOS; write dependency-aware tasks; run validation and
+sync; and point the user at the local dashboard.
+
+The `codex-taskos-testing` skill helps Codex plan and verify real functionality
+tests: real schemas and realistic data where the feature depends on them,
+integration or live/sandbox smoke checks when relevant, code coverage, and
+business-logic coverage instead of shallow in-memory checks.
+
+The plugin manifest lives at `.codex-plugin/plugin.json`, and skills live under
+`skills/`.
 
 ## Task Shape
 

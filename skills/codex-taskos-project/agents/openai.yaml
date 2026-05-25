@@ -1,0 +1,5 @@
+interface:
+  display_name: "Codex TaskOS Project"
+  short_description: "Bootstrap docs, tasks, and dashboards."
+  brand_color: "#2563EB"
+  default_prompt: "Use $codex-taskos-project to set up a Codex task loop for this repo."

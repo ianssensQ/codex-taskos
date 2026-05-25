@@ -1,0 +1,29 @@
+{
+  "name": "codex-taskos",
+  "version": "0.2.0",
+  "description": "Codex TaskOS bootstrap, testing, and task queue tooling for Codex-driven implementation projects.",
+  "author": {
+    "name": "Mat",
+    "email": "ianssensekay@gmail.com",
+    "url": "https://github.com/ianssensQ"
+  },
+  "homepage": "https://github.com/ianssensQ/codex-taskos",
+  "repository": "https://github.com/ianssensQ/codex-taskos",
+  "license": "MIT",
+  "keywords": ["codex", "taskos", "tasks", "dashboard", "planning", "testing", "coverage"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex TaskOS",
+    "shortDescription": "Bootstrap docs, tests, tasks, and dashboards for Codex loops.",
+    "longDescription": "Create a repeatable Codex project workflow with canonical planning docs, serious real-data testing guidance, dependency-aware tasks.json, generated kanban, a local dashboard, and a safe one-task implementation loop.",
+    "developerName": "Mat",
+    "category": "Productivity",
+    "capabilities": ["Planning", "Testing", "Write", "Automation"],
+    "defaultPrompt": [
+      "Set up TaskOS for this project.",
+      "Create a TaskOS plan and dashboard.",
+      "Plan real-data testing for this task."
+    ],
+    "brandColor": "#2563EB"
+  }
+}

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,9 +44,36 @@ class TaskosCliTests(unittest.TestCase):
             self.assertTrue((root / "taskos.toml").exists())
             self.assertTrue((root / "tasks.json").exists())
             self.assertTrue((root / "progress.txt").exists())
+            self.assertTrue((root / "scripts" / "taskctl.py").exists())
             self.assertTrue((root / "docs" / "kanban.md").exists())
             self.assertTrue((root / "docs" / "task-board.html").exists())
+            self.assertTrue((root / "docs" / "helpers" / "task-board.html").exists())
+            self.assertIn(
+                "helpers/task-board.html",
+                (root / "docs" / "task-board.html").read_text(encoding="utf-8"),
+            )
             self.assertIn("Codex TaskOS Loop", (root / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_taskctl_script_defaults_to_own_project_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            root = Path(tmp)
+            result = main(["--root", str(root), "init", "--project-name", "Demo"])
+            self.assertEqual(result, 0)
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+            completed = subprocess.run(
+                [sys.executable, str(root / "scripts" / "taskctl.py"), "validate"],
+                check=False,
+                capture_output=True,
+                cwd=other,
+                env=env,
+                text=True,
+                timeout=10,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("tasks.json is valid", completed.stdout)
 
     def test_claim_uses_dependency_ready_priority_then_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -51,9 +81,27 @@ class TaskosCliTests(unittest.TestCase):
             write_tasks(
                 root,
                 [
-                    {"id": "A", "title": "A", "status": "done", "dependencies": [], "priority": "P0"},
-                    {"id": "B", "title": "B", "status": "pending", "dependencies": ["A"], "priority": "P1"},
-                    {"id": "C", "title": "C", "status": "pending", "dependencies": ["A"], "priority": "P0"},
+                    {
+                        "id": "A",
+                        "title": "A",
+                        "status": "done",
+                        "dependencies": [],
+                        "priority": "P0",
+                    },
+                    {
+                        "id": "B",
+                        "title": "B",
+                        "status": "pending",
+                        "dependencies": ["A"],
+                        "priority": "P1",
+                    },
+                    {
+                        "id": "C",
+                        "title": "C",
+                        "status": "pending",
+                        "dependencies": ["A"],
+                        "priority": "P0",
+                    },
                 ],
             )
 
@@ -64,6 +112,39 @@ class TaskosCliTests(unittest.TestCase):
             statuses = {task["id"]: task["status"] for task in data["tasks"]}
             self.assertEqual(statuses["C"], "in_progress")
             self.assertEqual(statuses["B"], "pending")
+
+    def test_claim_skips_existing_in_progress_and_logs_coordination_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tasks(
+                root,
+                [
+                    {
+                        "id": "A",
+                        "title": "A",
+                        "status": "in_progress",
+                        "dependencies": [],
+                        "priority": "P0",
+                    },
+                    {
+                        "id": "B",
+                        "title": "B",
+                        "status": "pending",
+                        "dependencies": [],
+                        "priority": "P1",
+                    },
+                ],
+            )
+
+            result = main(["--root", str(root), "claim"])
+
+            self.assertEqual(result, 0)
+            data = json.loads((root / "tasks.json").read_text(encoding="utf-8"))
+            statuses = {task["id"]: task["status"] for task in data["tasks"]}
+            self.assertEqual(statuses["A"], "in_progress")
+            self.assertEqual(statuses["B"], "in_progress")
+            progress = (root / "progress.txt").read_text(encoding="utf-8")
+            self.assertIn("already in progress: A - A", progress)
 
     def test_done_updates_task_and_progress(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

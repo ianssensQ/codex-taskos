@@ -12,21 +12,33 @@ END = "<!-- TASKOS:END -->"
 def render_agents_block(config: TaskosConfig) -> str:
     docs = "\n".join(f"- `{path}`" for path in config.canonical_docs)
     docs_section = (
-        "\nCanonical docs to read when relevant:\n\n" + docs + "\n" if config.canonical_docs else ""
+        "\nCanonical docs to read when relevant before broad or architectural changes:\n\n"
+        + docs
+        + "\n"
+        if config.canonical_docs
+        else ""
     )
+    generated_views = [config.generated_kanban, config.generated_dashboard]
+    if config.generated_dashboard_entrypoint:
+        generated_views.append(config.generated_dashboard_entrypoint)
+    generated = ", ".join(f"`{path}`" for path in generated_views)
     return f"""{START}
 ## Codex TaskOS Loop
 
-When this project uses the TaskOS implementation loop:
+When a chat is opened to continue implementation from the TaskOS queue:
 
 - Treat `{config.tasks_file}` as the source of truth for task status and dependencies.
 - Run `{config.command_name} claim` before implementation changes.
-- Implement exactly one claimed task.
+- If the user names a task id, run `{config.command_name} claim <TASK_ID>`.
+- Never adopt an existing `in_progress` task unless the current user explicitly names it.
+- Implement exactly one newly claimed dependency-ready task.
 - Use `{config.command_name} done <TASK_ID> --summary "..." --check "..."` after completion.
-- Use `{config.command_name} block <TASK_ID> --reason "..."` when credentials, services, or decisions are missing.
+- Use `{config.command_name} block <TASK_ID> --reason "..."` when work is blocked.
 - Use `{config.command_name} release <TASK_ID> --reason "..."` if abandoning a claim.
-- Do not manually edit generated views such as `{config.generated_kanban}` or `{config.generated_dashboard}`.
+- Do not manually edit generated views such as {generated}.
+- Use `{config.command_name} sync` after manual `{config.tasks_file}` metadata edits.
 - Run relevant checks before marking a task done.
+- Do not make a git commit unless the user explicitly asks.
 {docs_section}{END}
 """
 

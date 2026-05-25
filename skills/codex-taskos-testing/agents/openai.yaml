@@ -1,0 +1,5 @@
+interface:
+  display_name: "Codex TaskOS Testing"
+  short_description: "Verify real behavior with coverage."
+  brand_color: "#15803D"
+  default_prompt: "Use $codex-taskos-testing to plan real-data functional testing for this task."
